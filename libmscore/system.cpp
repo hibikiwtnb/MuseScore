@@ -251,7 +251,8 @@ void System::layoutSystem(qreal xo1, const bool isFirstSystem, bool firstSystemI
                   }
             }
 
-      if (isFirstSystem && firstSystemIndent)
+      // The video canvas uses the same staff alignment on opening and section-start systems.
+      if (isFirstSystem && firstSystemIndent && !score()->videoMode())
             xoff2 = qMax(xoff2, styleP(Sid::firstSystemIndentationValue) * mag());
 
       //---------------------------------------------------
