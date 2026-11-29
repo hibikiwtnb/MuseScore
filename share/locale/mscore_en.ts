@@ -2723,6 +2723,16 @@ space unit</extracomment>
         <translation>Measure</translation>
     </message>
     <message>
+        <location filename="../../mscore/editstyle.ui" line="4976"/>
+        <source>Equal measure widths within a system</source>
+        <translation>Equal measure widths within a system</translation>
+    </message>
+    <message>
+        <location filename="../../mscore/editstyle.ui" line="4973"/>
+        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
+        <translation>Give every measure in a system the same width for its notes; measure stretch is ignored</translation>
+    </message>
+    <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>
         <source>Spacing (1=tight):</source>
         <translation>Spacing (1=tight):</translation>

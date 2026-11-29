@@ -2723,6 +2723,16 @@ space unit</extracomment>
         <translation>小節</translation>
     </message>
     <message>
+        <location filename="../../mscore/editstyle.ui" line="4976"/>
+        <source>Equal measure widths within a system</source>
+        <translation>段内の小節幅を均等にする</translation>
+    </message>
+    <message>
+        <location filename="../../mscore/editstyle.ui" line="4973"/>
+        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
+        <translation>同じ段の各小節で音符の配置に使う幅をそろえます。手動で設定した小節の伸縮は無視されます。</translation>
+    </message>
+    <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>
         <source>Spacing (1=tight):</source>
         <translation>スペース (1=狭い):</translation>

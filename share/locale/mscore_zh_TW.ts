@@ -2723,6 +2723,16 @@ space unit</extracomment>
         <translation>小節</translation>
     </message>
     <message>
+        <location filename="../../mscore/editstyle.ui" line="4976"/>
+        <source>Equal measure widths within a system</source>
+        <translation>同一譜行內的小節等寬</translation>
+    </message>
+    <message>
+        <location filename="../../mscore/editstyle.ui" line="4973"/>
+        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
+        <translation>讓同一譜行內每個小節的音符區域等寬，忽略手動設定的小節伸縮。</translation>
+    </message>
+    <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>
         <source>Spacing (1=tight):</source>
         <translation>間隔（1＝最密集 ）：</translation>
