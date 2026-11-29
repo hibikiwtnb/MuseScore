@@ -251,8 +251,7 @@ void System::layoutSystem(qreal xo1, const bool isFirstSystem, bool firstSystemI
                   }
             }
 
-      // The video canvas uses the same staff alignment on opening and section-start systems.
-      if (isFirstSystem && firstSystemIndent && !score()->videoMode())
+      if (isFirstSystem && firstSystemIndent && !score()->videoMode() && !score()->styleB(Sid::equalMeasureWidth))
             xoff2 = qMax(xoff2, styleP(Sid::firstSystemIndentationValue) * mag());
 
       //---------------------------------------------------
@@ -677,6 +676,9 @@ void System::layout2()
                   ss->setbbox(QRectF());  // already done in layout() ?
             }
 
+      const Measure* initialMeasure = firstMeasure();
+      const qreal staffLeft = initialMeasure && !score()->lineMode() && score()->styleB(Sid::equalMeasureWidth)
+            ? initialMeasure->x() : _leftMargin;
       qreal _spatium            = spatium();
       qreal y                   = 0.0;
       qreal minVerticalDistance = score()->styleP(Sid::minVerticalDistance);
@@ -712,7 +714,7 @@ void System::layout2()
             if (ni == visibleStaves.end()) {
 //                  ss->setYOff(staff->lines(0) == 1 ? _spatium * staff->mag(0) : 0.0);
                   ss->setYOff(yOffset);
-                  ss->bbox().setRect(_leftMargin, y - yOffset, width() - _leftMargin, h);
+                  ss->bbox().setRect(staffLeft, y - yOffset, width() - staffLeft, h);
                   ss->saveLayout();
                   break;
                   }
@@ -830,7 +832,7 @@ void System::layout2()
 
 //            ss->setYOff(staff->lines(0) == 1 ? _spatium * staff->mag(0) : 0.0);
             ss->setYOff(yOffset);
-            ss->bbox().setRect(_leftMargin, y - yOffset, width() - _leftMargin, h);
+            ss->bbox().setRect(staffLeft, y - yOffset, width() - staffLeft, h);
             ss->saveLayout();
             y += dist;
             }

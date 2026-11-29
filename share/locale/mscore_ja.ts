@@ -2724,13 +2724,13 @@ space unit</extracomment>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4976"/>
-        <source>Equal measure widths within a system</source>
-        <translation>段内の小節幅を均等にする</translation>
+        <source>Equal measure widths</source>
+        <translation>小節幅を均等にする</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4973"/>
-        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
-        <translation>同じ段の各小節で音符の配置に使う幅をそろえます。手動で設定した小節の伸縮は無視されます。</translation>
+        <source>Use one full measure width across systems, including clefs and signatures. First-system indentation and measure stretch are ignored.</source>
+        <translation>音部記号や調号、拍子記号のスペースを含め、すべての段で小節全体を同じ幅にします。最初の段の字下げと小節の伸縮は無効になります。</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>

@@ -437,7 +437,7 @@ static const StyleType styleTypes[] {
       { Sid::dontHideStavesInFirstSystem,
                                  "dontHidStavesInFirstSystm",    QVariant(true) },
       { Sid::enableIndentationOnFirstSystem,
-                                 "enableIndentationOnFirstSystem", QVariant(true) },
+                                 "enableIndentationOnFirstSystem", QVariant(false) },
       { Sid::firstSystemIndentationValue, "firstSystemIndentationValue", Spatium(5.0) },
       { Sid::alwaysShowBracketsWhenEmptyStavesAreHidden,
                                  "alwaysShowBracketsWhenEmptyStavesAreHidden", QVariant(false) },

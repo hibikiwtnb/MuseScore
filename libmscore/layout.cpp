@@ -4051,75 +4051,6 @@ static void processLines(System* system, std::vector<Spanner*> lines, bool align
       }
 
 //---------------------------------------------------------
-//   measureFixedWidth
-//    Part of a measure's minimum width that is kept out of
-//    the equal share: segments before the first ChordRest
-//    (system header, clef, key and time signature changes,
-//    start repeat) and segments after the last ChordRest
-//    except the end barline (cautionary trailer, clef change
-//    for the next measure). The space between barline and
-//    first note, accidentals and the end barline belong to
-//    the shared part, so measures without such elements get
-//    exactly equal widths.
-//---------------------------------------------------------
-
-static qreal measureFixedWidth(const Measure* m)
-      {
-      Segment* firstCR = m->first(SegmentType::ChordRest);
-      if (!firstCR)
-            return m->width();
-      Segment* lastCR = firstCR;
-      for (Segment* s = firstCR->next(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest))
-            lastCR = s;
-      Segment* fs = m->firstEnabled();
-      qreal fixed = (fs && fs != firstCR) ? firstCR->x() - fs->x() : 0.0;
-      for (Segment* s = lastCR->next(); s; s = s->next())
-            if (s->enabled() && !s->isEndBarLineType())
-                  fixed += s->width();
-      return qBound(0.0, fixed, m->width());
-      }
-
-//---------------------------------------------------------
-//   equalMeasureWidths
-//    Distribute totalWidth over the measures of a system so
-//    that every measure gets the same note area (the width
-//    without its fixed part), whatever its measure stretch.
-//    A measure whose minimum note area exceeds its share
-//    keeps its minimum; the others split the rest.
-//---------------------------------------------------------
-
-static std::vector<qreal> equalMeasureWidths(const std::vector<Measure*>& ml, qreal totalWidth)
-      {
-      size_t n = ml.size();
-      std::vector<qreal> fixed(n), content(n), result(n);
-      std::vector<bool> pinned(n, false);
-      qreal pool = totalWidth;
-      for (size_t i = 0; i < n; ++i) {
-            fixed[i]   = measureFixedWidth(ml[i]);
-            content[i] = ml[i]->width() - fixed[i];
-            pool      -= fixed[i];
-            }
-      qreal share = 0.0;
-      for (bool changed = true; changed;) {
-            changed = false;
-            const auto unpinned = std::count(pinned.begin(), pinned.end(), false);
-            if (unpinned == 0)
-                  break;
-            share = pool / unpinned;
-            for (size_t i = 0; i < n; ++i) {
-                  if (!pinned[i] && content[i] > share) {
-                        pinned[i] = true;
-                        pool     -= content[i];
-                        changed   = true;
-                        }
-                  }
-            }
-      for (size_t i = 0; i < n; ++i)
-            result[i] = fixed[i] + (pinned[i] ? content[i] : qMax(content[i], share));
-      return result;
-      }
-
-//---------------------------------------------------------
 //   collectSystem
 //---------------------------------------------------------
 
@@ -4141,12 +4072,16 @@ System* Score::collectSystem(LayoutContext& lc)
 
       qreal minWidth    = 0;
       qreal layoutSystemMinWidth = 0;
+      qreal inlineFramesWidth = 0;
+      int measureCount = 0;
       bool firstMeasure = true;
       bool createHeader = false;
       qreal systemWidth = styleD(Sid::pagePrintableWidth) * DPI;
       if (videoMode())
             systemWidth *= Score::VIDEO_PAGE_WIDTH_FACTOR;
       system->setWidth(systemWidth);
+      const bool useMeasureGrid = lc.measureGridScore == this;
+      const qreal cellWidth = useMeasureGrid ? lc.measureGridWidth : 0.0;
 
       // save state of measure
       bool curHeader = lc.curMeasure->header();
@@ -4210,18 +4145,18 @@ System* Score::collectSystem(LayoutContext& lc)
             // check if lc.curMeasure fits, remove if not
             // collect at least one measure and the break
 
-            // Video View limits how many measures can share one line.
-            int measureCount = 0;
-            if (videoMode()) {
-                  for (MeasureBase* mb : system->measures()) {
-                        if (mb->isMeasure())
-                              ++measureCount;
-                        }
-                  }
-
-            bool doBreak = (system->measures().size() > 1)
-                  && (((minWidth + ww) > systemWidth)
-                      || (videoMode() && measureCount > VIDEO_MEASURES_PER_LINE));
+            const bool isMeasure = lc.curMeasure->isMeasure();
+            const int candidateCount = measureCount + isMeasure;
+            qreal candidateFramesWidth = inlineFramesWidth;
+            // Inline frames consume whole columns to preserve the grid after the frame.
+            if (cellWidth > 0.0 && !isMeasure && !firstMeasure)
+                  candidateFramesWidth += std::ceil(ww / cellWidth) * cellWidth;
+            const qreal candidateWidth = cellWidth > 0.0 && !firstMeasure
+                  ? lc.measureGridStart + candidateCount * cellWidth + candidateFramesWidth
+                  : minWidth + ww;
+            const bool doBreak = (system->measures().size() > 1)
+                  && ((candidateWidth > systemWidth + (cellWidth > 0.0 ? 0.001 : 0.0))
+                      || (videoMode() && candidateCount > VIDEO_MEASURES_PER_LINE));
             if (doBreak) {
                   breakMeasure = lc.curMeasure;
                   system->removeLastMeasure();
@@ -4245,6 +4180,9 @@ System* Score::collectSystem(LayoutContext& lc)
                         }
                   break;
                   }
+
+            measureCount = candidateCount;
+            inlineFramesWidth = candidateFramesWidth;
 
             if (oldSystem && system != oldSystem && !brokenSystems.contains(oldSystem)
                 && lc.systemList.contains(oldSystem))
@@ -4328,10 +4266,8 @@ System* Score::collectSystem(LayoutContext& lc)
 
             minWidth += ww;
 
-            // ElementType nt = lc.curMeasure ? lc.curMeasure->type() : ElementType::INVALID;
             mb = lc.curMeasure;
-            bool tooWide = false; // minWidth + minMeasureWidth > systemWidth;  // TODO: noBreak
-            if (lineBreak || !mb || mb->isVBox() || mb->isTBox() || mb->isFBox() || tooWide)
+            if (lineBreak || !mb || mb->isVBox() || mb->isTBox() || mb->isFBox())
                   break;
             }
 
@@ -4391,6 +4327,10 @@ System* Score::collectSystem(LayoutContext& lc)
       minWidth -= system->leftMargin();
       system->layoutSystem(layoutSystemMinWidth, lc.firstSystem, lc.firstSystemIndent);
       minWidth += system->leftMargin();
+      const qreal naturalStart = layoutSystemMinWidth + system->leftMargin();
+      const qreal gridPadding = cellWidth > 0.0 ? qMax(0.0, lc.measureGridStart - naturalStart) : 0.0;
+      if (gridPadding > 0.0)
+            system->layoutSystem(layoutSystemMinWidth + gridPadding, lc.firstSystem, false);
 
       //-------------------------------------------------------
       //    add system trailer if needed
@@ -4410,14 +4350,21 @@ System* Score::collectSystem(LayoutContext& lc)
                   }
             }
 
-      //
-      // stretch incomplete row
-      //
-      qreal rest;
-      std::vector<qreal> equalWidths;
-      if (MScore::noHorizontalStretch)
-            rest = 0;
-      else {
+      qreal rest = 0.0;
+      if (useMeasureGrid && lm) {
+            lc.requiredGridStart = qMax(lc.requiredGridStart, naturalStart);
+            int count = 0;
+            for (MeasureBase* mb : system->measures()) {
+                  if (!mb->isMeasure())
+                        continue;
+                  ++count;
+                  lc.requiredMeasureWidth = qMax(lc.requiredMeasureWidth, mb->width());
+                  }
+            lc.preferredMeasureCount = qMax(lc.preferredMeasureCount, count);
+            }
+
+      // With the grid disabled, preserve the usual proportional spacing.
+      if (cellWidth == 0.0 && !MScore::noHorizontalStretch) {
             qreal mw          = system->leftMargin();      // DEBUG
             qreal totalWeight = 0.0;
 
@@ -4449,41 +4396,29 @@ System* Score::collectSystem(LayoutContext& lc)
                   else
                         rest = minWidth;
                   }
-            if (styleB(Sid::equalMeasureWidth)) {
-                  std::vector<Measure*> ml;
-                  qreal measuresWidth = 0.0;
-                  for (MeasureBase* mb : system->measures()) {
-                        if (mb->isMeasure()) {
-                              ml.push_back(toMeasure(mb));
-                              measuresWidth += mb->width();
-                              }
-                        }
-                  equalWidths = equalMeasureWidths(ml, measuresWidth + rest);
-                  }
-            rest /= totalWeight;
+            if (totalWeight > 0.0)
+                  rest /= totalWeight;
             }
 
       QPointF pos;
       firstMeasure = true;
       bool createBrackets = false;
-      size_t measureIdx = 0;
       for (MeasureBase* mb : system->measures()) {
             qreal ww = mb->width();
             if (mb->isMeasure()) {
                   if (firstMeasure) {
-                        pos.rx() += system->leftMargin();
+                        pos.rx() += system->leftMargin() + gridPadding;
                         firstMeasure = false;
                         }
                   mb->setPos(pos);
                   Measure* m = toMeasure(mb);
-                  if (measureIdx < equalWidths.size())
-                        ww = equalWidths[measureIdx];
+                  if (cellWidth > 0.0)
+                        ww = qMax(cellWidth, ww);
                   else {
                         qreal stretch = m->basicStretch();
                         int weight = m->layoutWeight();
                         ww  += rest * weight * stretch;
                         }
-                  ++measureIdx;
                   m->stretchMeasure(ww);
                   m->layoutStaffLines();
                   if (createBrackets) {
@@ -4495,6 +4430,8 @@ System* Score::collectSystem(LayoutContext& lc)
                   mb->setPos(pos + QPointF(toHBox(mb)->topGap(), 0.0));
                   mb->layout();
                   createBrackets = toHBox(mb)->createSystemHeader();
+                  if (cellWidth > 0.0 && !firstMeasure)
+                        ww = std::ceil(ww / cellWidth) * cellWidth;
                   }
             else if (mb->isVBox())
                   mb->setPos(pos);
@@ -5462,154 +5399,184 @@ class CmdStateLocker {
 void Score::doLayoutRange(const Fraction& st, const Fraction& et)
       {
       CmdStateLocker cmdStateLocker(this);
-      LayoutContext lc(this);
+      const bool useMeasureGrid = styleB(Sid::equalMeasureWidth) && !lineMode() && !MScore::noHorizontalStretch;
+      qreal gridStart = 0.0;
+      qreal cellWidth = 0.0;
+      int columnCount = videoMode() ? VIDEO_MEASURES_PER_LINE : 0;
 
-      Fraction stick(st);
-      Fraction etick(et);
-      Q_ASSERT(!(stick == Fraction(-1,1) && etick == Fraction(-1,1)));
+      // Measure the score before fixing the shared grid. If reflow introduces a
+      // wider system header or trailer, grow the grid and lay out again.
+      for (;;) {
+            LayoutContext lc(this);
+            lc.measureGridScore = useMeasureGrid ? this : nullptr;
+            lc.measureGridStart = gridStart;
+            lc.measureGridWidth = cellWidth;
 
-      if (!last() || (lineMode() && !firstMeasure())) {
-            qDebug("empty score");
-            qDeleteAll(_systems);
-            _systems.clear();
-            qDeleteAll(pages());
-            pages().clear();
-            lc.getNextPage();
-            return;
-            }
-//      if (!_systems.isEmpty())
-//            return;
-      bool layoutAll = stick <= Fraction(0,1) && (etick < Fraction(0,1) || etick >= masterScore()->last()->endTick());
-      if (stick < Fraction(0,1))
-            stick = Fraction(0,1);
-      if (etick < Fraction(0,1))
-            etick = last()->endTick();
+            Fraction stick(st);
+            Fraction etick(et);
+            Q_ASSERT(!(stick == Fraction(-1,1) && etick == Fraction(-1,1)));
 
-      lc.endTick     = etick;
-      _scoreFont     = ScoreFont::fontFactory(style().value(Sid::musicalSymbolFont).toString());
-      _noteHeadWidth = _scoreFont->width(SymId::noteheadBlack, spatium() / SPATIUM20);
+            if (!last() || (lineMode() && !firstMeasure())) {
+                  qDebug("empty score");
+                  qDeleteAll(_systems);
+                  _systems.clear();
+                  qDeleteAll(pages());
+                  pages().clear();
+                  lc.getNextPage();
+                  return;
+                  }
+      //      if (!_systems.isEmpty())
+      //            return;
+            const bool layoutAll = useMeasureGrid
+                  || (stick <= Fraction(0,1) && (etick < Fraction(0,1) || etick >= masterScore()->last()->endTick()));
+            if (useMeasureGrid) {
+                  stick = Fraction(0,1);
+                  etick = last()->endTick();
+                  }
+            if (stick < Fraction(0,1))
+                  stick = Fraction(0,1);
+            if (etick < Fraction(0,1))
+                  etick = last()->endTick();
 
-      if (cmdState().layoutFlags & LayoutFlag::REBUILD_MIDI_MAPPING) {
-            if (isMaster())
-                  masterScore()->rebuildMidiMapping();
-            }
-      if (cmdState().layoutFlags & LayoutFlag::FIX_PITCH_VELO)
-            updateVelo();
+            lc.endTick     = etick;
+            _scoreFont     = ScoreFont::fontFactory(style().value(Sid::musicalSymbolFont).toString());
+            _noteHeadWidth = _scoreFont->width(SymId::noteheadBlack, spatium() / SPATIUM20);
+
+            if (cmdState().layoutFlags & LayoutFlag::REBUILD_MIDI_MAPPING) {
+                  if (isMaster())
+                        masterScore()->rebuildMidiMapping();
+                  }
+            if (cmdState().layoutFlags & LayoutFlag::FIX_PITCH_VELO)
+                  updateVelo();
 #if 0 // TODO: needed? It was introduced in ab9774ec4098512068b8ef708167d9aa6e702c50
-      if (cmdState().layoutFlags & LayoutFlag::PLAY_EVENTS)
-            createPlayEvents();
+            if (cmdState().layoutFlags & LayoutFlag::PLAY_EVENTS)
+                  createPlayEvents();
 #endif
 
-      //---------------------------------------------------
-      //    initialize layout context lc
-      //---------------------------------------------------
+            //---------------------------------------------------
+            //    initialize layout context lc
+            //---------------------------------------------------
 
-      MeasureBase* m = tick2measure(stick);
-      if (m == 0)
-            m = first();
-      // start layout one measure earlier to handle clefs and cautionary elements
-      if (m->prevMeasureMM())
-            m = m->prevMeasureMM();
-      else if (m->prev())
-            m = m->prev();
-      while (!m->isMeasure() && m->prev())
-            m = m->prev();
+            MeasureBase* m = tick2measure(stick);
+            if (m == 0)
+                  m = first();
+            // start layout one measure earlier to handle clefs and cautionary elements
+            if (m->prevMeasureMM())
+                  m = m->prevMeasureMM();
+            else if (m->prev())
+                  m = m->prev();
+            while (!m->isMeasure() && m->prev())
+                  m = m->prev();
 
-      // if the first measure of the score is part of a multi measure rest
-      // m->system() will return a nullptr. We need to find the multi measure
-      // rest which replaces the measure range
+            // if the first measure of the score is part of a multi measure rest
+            // m->system() will return a nullptr. We need to find the multi measure
+            // rest which replaces the measure range
 
-      if (!m->system() && m->isMeasure() && toMeasure(m)->hasMMRest()) {
-            qDebug("  don’t start with mmrest");
-            m = toMeasure(m)->mmRest();
-            }
-
-//      qDebug("start <%s> tick %d, system %p", m->name(), m->tick(), m->system());
-
-      if (lineMode()) {
-            lc.prevMeasure = 0;
-            lc.nextMeasure = m;     //_showVBox ? first() : firstMeasure();
-            lc.startTick   = m->tick();
-            layoutLinear(layoutAll, lc);
-            return;
-            }
-      if (!layoutAll && m->system()) {
-            System* system  = m->system();
-            int systemIndex = _systems.indexOf(system);
-            lc.page         = system->page();
-            lc.curPage      = pageIdx(lc.page);
-            if (lc.curPage == -1)
-                  lc.curPage = 0;
-            lc.curSystem   = system;
-            lc.systemList  = _systems.mid(systemIndex);
-
-            if (systemIndex == 0)
-                  lc.nextMeasure = _showVBox ? first() : firstMeasure();
-            else {
-                  System* prevSystem = _systems[systemIndex-1];
-                  lc.nextMeasure = prevSystem->measures().back()->next();
+            if (!m->system() && m->isMeasure() && toMeasure(m)->hasMMRest()) {
+                  qDebug("  don’t start with mmrest");
+                  m = toMeasure(m)->mmRest();
                   }
 
-            _systems.erase(_systems.begin() + systemIndex, _systems.end());
-            if (!lc.nextMeasure->prevMeasure()) {
-                  lc.measureNo = 0;
-                  lc.tick      = Fraction(0,1);
-                  }
-            else {
-                  const MeasureBase* mb = lc.nextMeasure->prev();
-                  if (mb)
-                        mb = mb->findPotentialSectionBreak();
-                  LayoutBreak* sectionBreak = mb->sectionBreakElement();
-                  // TODO: also use mb in else clause here?
-                  // probably not, only actual measures have meaningful numbers
-                  if (sectionBreak && sectionBreak->startWithMeasureOne())
-                        lc.measureNo = 0;
-                  else
-                        lc.measureNo = lc.nextMeasure->prevMeasure()->no()                     // will be adjusted later with respect
-                                       + (lc.nextMeasure->prevMeasure()->irregular() ? 0 : 1); // to the user-defined offset.
-                  lc.tick      = lc.nextMeasure->tick();
-                  }
-            }
-      else {
-//  qDebug("layoutAll, systems %p %d", &_systems, int(_systems.size()));
-            //lc.measureNo   = 0;
-            //lc.tick        = 0;
-            // qDeleteAll(_systems);
-            // _systems.clear();
-                  // lc.systemList  = _systems;
-                  // _systems.clear();
+      //      qDebug("start <%s> tick %d, system %p", m->name(), m->tick(), m->system());
 
-            for (System* s : qAsConst(_systems)) {
-                  for (Bracket* b : s->brackets()) {
-                        if (b->selected()) {
-                              _selection.remove(b);
-                              setSelectionChanged(true);
-                              }
+            if (lineMode()) {
+                  lc.prevMeasure = 0;
+                  lc.nextMeasure = m;     //_showVBox ? first() : firstMeasure();
+                  lc.startTick   = m->tick();
+                  layoutLinear(layoutAll, lc);
+                  return;
+                  }
+            if (!layoutAll && m->system()) {
+                  System* system  = m->system();
+                  int systemIndex = _systems.indexOf(system);
+                  lc.page         = system->page();
+                  lc.curPage      = pageIdx(lc.page);
+                  if (lc.curPage == -1)
+                        lc.curPage = 0;
+                  lc.curSystem   = system;
+                  lc.systemList  = _systems.mid(systemIndex);
+
+                  if (systemIndex == 0)
+                        lc.nextMeasure = _showVBox ? first() : firstMeasure();
+                  else {
+                        System* prevSystem = _systems[systemIndex-1];
+                        lc.nextMeasure = prevSystem->measures().back()->next();
                         }
-//                  for (SpannerSegment* ss : s->spannerSegments())
-//                        ss->setParent(0);
-                  s->setParent(nullptr);
-                  }
-            for (MeasureBase* mb = first(); mb; mb = mb->next()) {
-                  mb->setSystem(0);
-                  if (mb->isMeasure() && toMeasure(mb)->mmRest())
-                        toMeasure(mb)->mmRest()->setSystem(0);
-                  }
-            qDeleteAll(_systems);
-            _systems.clear();
 
-            qDeleteAll(pages());
-            pages().clear();
+                  _systems.erase(_systems.begin() + systemIndex, _systems.end());
+                  if (!lc.nextMeasure->prevMeasure()) {
+                        lc.measureNo = 0;
+                        lc.tick      = Fraction(0,1);
+                        }
+                  else {
+                        const MeasureBase* mb = lc.nextMeasure->prev();
+                        if (mb)
+                              mb = mb->findPotentialSectionBreak();
+                        LayoutBreak* sectionBreak = mb->sectionBreakElement();
+                        // TODO: also use mb in else clause here?
+                        // probably not, only actual measures have meaningful numbers
+                        if (sectionBreak && sectionBreak->startWithMeasureOne())
+                              lc.measureNo = 0;
+                        else
+                              lc.measureNo = lc.nextMeasure->prevMeasure()->no()                     // will be adjusted later with respect
+                                             + (lc.nextMeasure->prevMeasure()->irregular() ? 0 : 1); // to the user-defined offset.
+                        lc.tick      = lc.nextMeasure->tick();
+                        }
+                  }
+            else {
+      //  qDebug("layoutAll, systems %p %d", &_systems, int(_systems.size()));
+                  //lc.measureNo   = 0;
+                  //lc.tick        = 0;
+                  // qDeleteAll(_systems);
+                  // _systems.clear();
+                        // lc.systemList  = _systems;
+                        // _systems.clear();
 
-            lc.nextMeasure = _showVBox ? first() : firstMeasure();
+                  for (System* s : qAsConst(_systems)) {
+                        for (Bracket* b : s->brackets()) {
+                              if (b->selected()) {
+                                    _selection.remove(b);
+                                    setSelectionChanged(true);
+                                    }
+                              }
+      //                  for (SpannerSegment* ss : s->spannerSegments())
+      //                        ss->setParent(0);
+                        s->setParent(nullptr);
+                        }
+                  for (MeasureBase* mb = first(); mb; mb = mb->next()) {
+                        mb->setSystem(0);
+                        if (mb->isMeasure() && toMeasure(mb)->mmRest())
+                              toMeasure(mb)->mmRest()->setSystem(0);
+                        }
+                  qDeleteAll(_systems);
+                  _systems.clear();
+
+                  qDeleteAll(pages());
+                  pages().clear();
+
+                  lc.nextMeasure = _showVBox ? first() : firstMeasure();
+                  }
+
+            lc.prevMeasure = 0;
+
+            getNextMeasure(lc);
+            lc.curSystem = collectSystem(lc);
+
+            lc.layout();
+
+            if (!useMeasureGrid || !lc.preferredMeasureCount)
+                  break;
+            if (!columnCount)
+                  columnCount = lc.preferredMeasureCount;
+            const qreal systemWidth = styleD(Sid::pagePrintableWidth) * DPI
+                  * (videoMode() ? VIDEO_PAGE_WIDTH_FACTOR : 1.0);
+            const qreal nextStart = qMax(gridStart, lc.requiredGridStart);
+            const qreal nextWidth = qMax(lc.requiredMeasureWidth, (systemWidth - nextStart) / columnCount);
+            if (cellWidth > 0.0 && nextStart <= gridStart + 0.001 && nextWidth <= cellWidth + 0.001)
+                  break;
+            gridStart = nextStart;
+            cellWidth = qMax(cellWidth, nextWidth);
             }
-
-      lc.prevMeasure = 0;
-
-      getNextMeasure(lc);
-      lc.curSystem = collectSystem(lc);
-
-      lc.layout();
       }
 
 //---------------------------------------------------------

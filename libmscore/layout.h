@@ -96,6 +96,13 @@ struct LayoutContext {
       MeasureBase* pageOldMeasure;
       bool rangeDone           { false };
 
+      const Score* measureGridScore { nullptr };
+      qreal measureGridStart     { 0.0 };
+      qreal measureGridWidth     { 0.0 };
+      qreal requiredGridStart    { 0.0 };
+      qreal requiredMeasureWidth { 0.0 };
+      int preferredMeasureCount { 0 };
+
       MeasureBase* prevMeasure { 0 };
       MeasureBase* curMeasure  { 0 };
       MeasureBase* nextMeasure { 0 };

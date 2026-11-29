@@ -2724,13 +2724,13 @@ space unit</extracomment>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4976"/>
-        <source>Equal measure widths within a system</source>
-        <translation>Equal measure widths within a system</translation>
+        <source>Equal measure widths</source>
+        <translation>Equal measure widths</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4973"/>
-        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
-        <translation>Give every measure in a system the same width for its notes; measure stretch is ignored</translation>
+        <source>Use one full measure width across systems, including clefs and signatures. First-system indentation and measure stretch are ignored.</source>
+        <translation>Use one full measure width across systems, including clefs and signatures. First-system indentation and measure stretch are ignored.</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>

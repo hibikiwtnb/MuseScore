@@ -4970,10 +4970,10 @@ By default, they will be placed such as that their right end are at the same lev
                <item row="0" column="0" colspan="2">
                 <widget class="QCheckBox" name="equalMeasureWidth">
                  <property name="toolTip">
-                  <string>Give every measure in a system the same width for its notes; measure stretch is ignored</string>
+                  <string>Use one full measure width across systems, including clefs and signatures. First-system indentation and measure stretch are ignored.</string>
                  </property>
                  <property name="text">
-                  <string>Equal measure widths within a system</string>
+                  <string>Equal measure widths</string>
                  </property>
                 </widget>
                </item>

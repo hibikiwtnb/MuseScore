@@ -2724,13 +2724,13 @@ space unit</extracomment>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4976"/>
-        <source>Equal measure widths within a system</source>
-        <translation>同一譜行內的小節等寬</translation>
+        <source>Equal measure widths</source>
+        <translation>小節等寬</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4973"/>
-        <source>Give every measure in a system the same width for its notes; measure stretch is ignored</source>
-        <translation>讓同一譜行內每個小節的音符區域等寬，忽略手動設定的小節伸縮。</translation>
+        <source>Use one full measure width across systems, including clefs and signatures. First-system indentation and measure stretch are ignored.</source>
+        <translation>各譜行使用相同的完整小節寬度，包含譜號、調號和拍號占用的空間。忽略首行縮排和手動小節伸縮。</translation>
     </message>
     <message>
         <location filename="../../mscore/editstyle.ui" line="4376"/>

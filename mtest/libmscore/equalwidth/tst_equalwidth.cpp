@@ -10,6 +10,8 @@
 
 #include <QtTest/QtTest>
 #include "mtest/testutils.h"
+#include "libmscore/instrtemplate.h"
+#include "libmscore/mscore.h"
 #include "libmscore/score.h"
 #include "libmscore/measure.h"
 #include "libmscore/segment.h"
@@ -21,12 +23,8 @@ using namespace Ms;
 
 //---------------------------------------------------------
 //   TestEqualWidth
-//    equalwidth.mscx has four systems of four measures:
-//    1: uneven note densities, first measure has clef/key/time
-//    2: first measure too dense for an equal share
-//    (spatium 1mm so that equal shares fit four measures)
-//    3: second measure has stretch 2 (ignored)
-//    4: filler
+//    Four intended groups of four measures, including an opening
+//    signature, a dense measure, and a measure with manual stretch.
 //---------------------------------------------------------
 
 class TestEqualWidth : public QObject, public MTest
@@ -41,21 +39,10 @@ class TestEqualWidth : public QObject, public MTest
       void overflow();
       void userStretch();
       void styleOff();
+      void firstSystemIndentation();
+      void videoView();
+      void newScore();
       };
-
-//---------------------------------------------------------
-//   noteArea
-//    measure width without the leading header segments
-//    (clef, key and time signature before the first note)
-//---------------------------------------------------------
-
-static qreal noteArea(Measure* m)
-      {
-      Segment* first = m->first(SegmentType::ChordRest);
-      Segment* fs    = m->firstEnabled();
-      qreal header   = (fs != first) ? first->x() - fs->x() : 0.0;
-      return m->width() - header;
-      }
 
 static QList<Measure*> systemMeasures(MasterScore* score, int idx)
       {
@@ -74,6 +61,8 @@ static void checkNoOverflow(MasterScore* score, int idx)
       for (int i = 1; i < ml.size(); ++i)
             QVERIFY(ml[i - 1]->x() + ml[i - 1]->width() <= ml[i]->x() + 0.01);
       qreal pageWidth = score->styleD(Sid::pagePrintableWidth) * DPI;
+      if (score->videoMode())
+            pageWidth *= Score::VIDEO_PAGE_WIDTH_FACTOR;
       QVERIFY(ml.last()->x() + ml.last()->width() <= pageWidth + 0.01);
       }
 
@@ -84,73 +73,61 @@ MasterScore* TestEqualWidth::load()
       return score;
       }
 
-//---------------------------------------------------------
-//   equalWidths
-//    note areas are equal although densities differ and the
-//    first measure carries the system header
-//---------------------------------------------------------
+static void checkGrid(MasterScore* score, int expectedCount = 16)
+      {
+      Measure* first = score->firstMeasure();
+      int measureCount = 0;
+      for (int row = 0; row < score->systems().size(); ++row) {
+            const QList<Measure*> measures = systemMeasures(score, row);
+            if (measures.isEmpty())
+                  continue;
+            for (int col = 0; col < measures.size(); ++col) {
+                  Measure* m = measures[col];
+                  QVERIFY(qAbs(m->width() - first->width()) < 0.01);
+                  QVERIFY(qAbs(m->x() - (first->x() + col * first->width())) < 0.01);
+                  }
+            measureCount += measures.size();
+            checkNoOverflow(score, row);
+            }
+      QCOMPARE(measureCount, expectedCount);
+      }
 
 void TestEqualWidth::equalWidths()
       {
       MasterScore* score = load();
       QVERIFY(score->styleB(Sid::equalMeasureWidth));
-      QCOMPARE(score->systems().size(), 4);
-      QList<Measure*> ml = systemMeasures(score, 0);
-      QCOMPARE(ml.size(), 4);
-      qreal a0 = noteArea(ml[0]);
-      for (Measure* m : ml)
-            QVERIFY(qAbs(noteArea(m) - a0) < 0.01);
-      // measures without header have exactly equal widths,
-      // the header is added on top of the equal share
-      QVERIFY(qAbs(ml[1]->width() - ml[2]->width()) < 0.01);
-      QVERIFY(ml[0]->width() > ml[2]->width() + 1.0);
-      checkNoOverflow(score, 0);
+      Measure* first = score->firstMeasure();
+      QVERIFY(first->findSegmentR(SegmentType::KeySig, Fraction(0, 1)));
+      QVERIFY(first->findSegmentR(SegmentType::TimeSig, Fraction(0, 1)));
+      QVERIFY(first->first(SegmentType::ChordRest)->x() > first->firstEnabled()->x());
+      checkGrid(score);
       delete score;
       }
-
-//---------------------------------------------------------
-//   overflow
-//    the dense measure keeps its minimum, the others share
-//    the rest equally
-//---------------------------------------------------------
 
 void TestEqualWidth::overflow()
       {
       MasterScore* score = load();
-      QList<Measure*> ml = systemMeasures(score, 1);
-      QCOMPARE(ml.size(), 4);
-      qreal a1 = noteArea(ml[1]);
-      QVERIFY(noteArea(ml[0]) > a1 + 1.0);
-      QVERIFY(qAbs(noteArea(ml[2]) - a1) < 0.01);
-      QVERIFY(qAbs(noteArea(ml[3]) - a1) < 0.01);
-      checkNoOverflow(score, 1);
+      score->style().set(Sid::pagePrintableWidth, 0.75 * score->styleD(Sid::pagePrintableWidth));
+      score->doLayout();
+      QVERIFY(systemMeasures(score, 0).size() < 4);
+      QVERIFY(score->systems().size() > 4);
+      checkGrid(score);
       delete score;
       }
-
-//---------------------------------------------------------
-//   userStretch
-//    measure stretch is ignored while equal widths are on,
-//    and kept in the score
-//---------------------------------------------------------
 
 void TestEqualWidth::userStretch()
       {
       MasterScore* score = load();
-      QList<Measure*> ml = systemMeasures(score, 2);
-      QCOMPARE(ml.size(), 4);
-      qreal a0 = noteArea(ml[0]);
-      QCOMPARE(ml[1]->userStretch(), 2.0);
-      QVERIFY(qAbs(noteArea(ml[1]) - a0) < 0.01);
-      QVERIFY(qAbs(noteArea(ml[2]) - a0) < 0.01);
-      QVERIFY(qAbs(noteArea(ml[3]) - a0) < 0.01);
-      checkNoOverflow(score, 2);
+      Measure* stretched = score->firstMeasure();
+      while (stretched && stretched->userStretch() != 2.0)
+            stretched = stretched->nextMeasure();
+      QVERIFY(stretched);
+      QVERIFY(qAbs(stretched->width() - score->firstMeasure()->width()) < 0.01);
+      score->style().set(Sid::equalMeasureWidth, false);
+      score->doLayout();
+      QVERIFY(stretched->width() > stretched->nextMeasure()->width());
       delete score;
       }
-
-//---------------------------------------------------------
-//   styleOff
-//    with the option off, widths follow note density again
-//---------------------------------------------------------
 
 void TestEqualWidth::styleOff()
       {
@@ -159,9 +136,45 @@ void TestEqualWidth::styleOff()
       score->doLayout();
       QList<Measure*> ml = systemMeasures(score, 0);
       QCOMPARE(ml.size(), 4);
-      QVERIFY(noteArea(ml[1]) > noteArea(ml[2]) + 1.0);
+      QVERIFY(ml[1]->width() > ml[2]->width() + 1.0);
       checkNoOverflow(score, 0);
       delete score;
+      }
+
+void TestEqualWidth::firstSystemIndentation()
+      {
+      MasterScore* score = load();
+      QVERIFY(!score->styleB(Sid::enableIndentationOnFirstSystem));
+      score->style().set(Sid::enableIndentationOnFirstSystem, true);
+      score->doLayout();
+      checkGrid(score);
+      score->style().set(Sid::equalMeasureWidth, false);
+      score->doLayout();
+      QVERIFY(systemMeasures(score, 0).first()->x() > systemMeasures(score, 1).first()->x());
+      delete score;
+      }
+
+void TestEqualWidth::videoView()
+      {
+      MasterScore* score = load();
+      score->style().set(Sid::enableIndentationOnFirstSystem, true);
+      score->setLayoutMode(LayoutMode::VIDEO);
+      score->doLayout();
+      checkGrid(score);
+      delete score;
+      }
+
+void TestEqualWidth::newScore()
+      {
+      MasterScore score(MScore::defaultStyle());
+      const InstrumentTemplate* piano = searchTemplate("piano");
+      QVERIFY(piano);
+      score.appendPart(piano);
+      score.appendMeasures(64);
+      score.doLayout();
+      QVERIFY(!score.styleB(Sid::enableIndentationOnFirstSystem));
+      QVERIFY(score.systems().size() > 1);
+      checkGrid(&score, 64);
       }
 
 QTEST_MAIN(TestEqualWidth)
