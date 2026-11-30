@@ -1985,6 +1985,97 @@ void LayoutContext::distributeStaves(Page* page, qreal footerPadding)
       }
 
 //---------------------------------------------------------
+//   balanceVideoPage
+//    Video View: spread the systems over the whole canvas
+//    above the keyboard instead of packing them at the top.
+//    Free space goes to the top margin, the gaps between
+//    systems, the gap above the keyboard and, capped, the
+//    gaps between staves of a system.
+//    Returns false if there is nothing to balance.
+//---------------------------------------------------------
+
+static bool balanceVideoPage(Page* page)
+      {
+      const QList<System*>& systems = page->systems();
+      if (systems.empty())
+            return false;
+      Score* score = page->score();
+
+      // visible staff gaps inside each music system
+      int staffGaps = 0;
+      for (System* s : systems) {
+            if (s->vbox())
+                  continue;
+            int visible = 0;
+            for (const SysStaff* ss : qAsConst(*s->staves()))
+                  visible += ss->show() ? 1 : 0;
+            staffGaps += qMax(0, visible - 1);
+            }
+
+      // current (minimum) layout, measured from ink top to ink bottom
+      System* firstSystem = systems.front();
+      System* lastSystem  = systems.back();
+      const qreal topInk    = firstSystem->vbox() ? 0.0 : firstSystem->minTop();
+      const qreal bottomInk = lastSystem->minBottom();
+      const qreal contentTop    = firstSystem->y() - topInk;
+      const qreal contentBottom = lastSystem->y() + lastSystem->height() + bottomInk;
+      const qreal areaTop    = page->tm();
+      const qreal areaBottom = page->height() - page->bm();
+      qreal freeSpace = (areaBottom - areaTop) - (contentBottom - contentTop);
+      if (freeSpace <= 0.0)
+            return false;
+
+      // A title frame stays at the top; the gap below a frame is a margin,
+      // the gap between two music systems counts double.
+      const qreal topWeight    = firstSystem->vbox() ? 0.0 : 1.0;
+      const qreal bottomWeight = 1.0;      // gap above the keyboard
+      const qreal staffWeight  = 0.5;
+      const qreal maxStaffAdd  = 3.0 * score->spatium();
+      QList<qreal> gaps;            // bottom of one system to top of the next
+      QList<qreal> gapWeights;
+      qreal weights = topWeight + bottomWeight;
+      for (int i = 0; i + 1 < systems.size(); ++i) {
+            gaps.append(systems[i + 1]->y() - systems[i]->y() - systems[i]->height());
+            gapWeights.append((systems[i]->vbox() || systems[i + 1]->vbox()) ? 1.0 : 2.0);
+            weights += gapWeights.back();
+            }
+      const int systemGaps = gaps.size();
+
+      qreal unit = freeSpace / (weights + staffGaps * staffWeight);
+      const qreal staffAdd = qMin(unit * staffWeight, maxStaffAdd);
+      freeSpace -= staffAdd * staffGaps;
+      unit = freeSpace / weights;
+
+      qreal y = areaTop + topInk + unit * topWeight;
+      for (int i = 0; i < systems.size(); ++i) {
+            System* s = systems[i];
+            if (!s->vbox() && staffAdd > 0.0) {
+                  qreal shift = 0.0;
+                  bool firstVisible = true;
+                  for (SysStaff* ss : qAsConst(*s->staves())) {
+                        if (!ss->show())
+                              continue;
+                        if (!firstVisible) {
+                              shift += staffAdd;
+                              ss->bbox().translate(0.0, shift);
+                              }
+                        firstVisible = false;
+                        }
+                  s->setHeight(s->height() + shift);
+                  s->setMeasureHeight(s->height());
+                  s->layoutBracketsVertical();
+                  s->layoutInstrumentNames();
+                  }
+            s->rypos() = y;
+            if (i > 0)
+                  systems[i - 1]->setDistance(y - systems[i - 1]->y());
+            if (i < systemGaps)
+                  y += s->height() + gaps[i] + unit * gapWeights[i];
+            }
+      return true;
+      }
+
+//---------------------------------------------------------
 //   layoutPage
 //    restHeight - vertical space which has to be distributed
 //                 between systems
@@ -2027,8 +2118,11 @@ void LayoutContext::layoutPage(Page* page, qreal restHeight, qreal footerPadding
       checkDivider(true, lastSystem, 0.0, true);      // remove
       checkDivider(false, lastSystem, 0.0, true);     // remove
 
-      if (sList.empty() || MScore::noVerticalStretch || score->enableVerticalSpread() || score->layoutMode() == LayoutMode::SYSTEM) {
-            if (score->layoutMode() == LayoutMode::FLOAT) {
+      const bool videoBalanced = score->videoMode() && !MScore::noVerticalStretch && balanceVideoPage(page);
+      if (videoBalanced || sList.empty() || MScore::noVerticalStretch || score->enableVerticalSpread() || score->layoutMode() == LayoutMode::SYSTEM) {
+            if (videoBalanced)
+                  ;
+            else if (score->layoutMode() == LayoutMode::FLOAT) {
                   for (System* system : qAsConst(page->systems()))
                         system->move(QPointF(0.0, 0.0));
                   }
